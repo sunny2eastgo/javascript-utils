@@ -51,6 +51,15 @@ const CAPTURE_EVENTS = new Set([
 
 const MAX_SERIALIZE_DEPTH = 5;
 
+const HIGH_FREQUENCY_EVENTS = new Set([
+    "pointermove",
+    "mousemove",
+    "touchmove",
+    "wheel"
+]);
+
+const HIGH_FREQUENCY_EVENT_INTERVAL_MS = 100;
+
 /**
  * DOMイベントを記録し、JSONファイルとして出力するロガー。
  */
@@ -62,6 +71,7 @@ export class EventLogger {
         this._isRunning = false;
         this._startTime = null;
         this._endTime = null;
+        this._lastRecordedTimes = new Map();
 
         this._handleEvent = this._handleEvent.bind(this);
     }
@@ -143,6 +153,7 @@ export class EventLogger {
         this._listeners = [];
         this._startTime = new Date();
         this._endTime = null;
+        this._lastRecordedTimes.clear();
 
         for (const setting of this._settings) {
             setting.target.addEventListener(
@@ -270,6 +281,7 @@ export class EventLogger {
         this._listeners = [];
         this._startTime = null;
         this._endTime = null;
+        this._lastRecordedTimes.clear();
     }
 
     /**
@@ -279,19 +291,45 @@ export class EventLogger {
      * @private
      */
     _handleEvent(event) {
+        const performanceTime = performance.now();
+
+        if (HIGH_FREQUENCY_EVENTS.has(event.type)) {
+            const lastRecordedTime =
+                this._lastRecordedTimes.get(event.type);
+
+            if (
+                lastRecordedTime !== undefined &&
+                performanceTime - lastRecordedTime <
+                    HIGH_FREQUENCY_EVENT_INTERVAL_MS
+            ) {
+                return;
+            }
+        }
+
         this._logs.push(
-            this._serializeEvent(event)
+            this._serializeEvent(
+                event,
+                performanceTime
+            )
         );
+
+        if (HIGH_FREQUENCY_EVENTS.has(event.type)) {
+            this._lastRecordedTimes.set(
+                event.type,
+                performanceTime
+            );
+        }
     }
 
     /**
      * EventオブジェクトをJSON化可能な形式に変換する。
      *
      * @param {Event} event
+     * @param {number} performanceTime 記録時刻
      * @returns {Object}
      * @private
      */
-    _serializeEvent(event) {
+    _serializeEvent(event, performanceTime) {
         const properties =
             this._collectEventProperties(event);
 
@@ -301,7 +339,7 @@ export class EventLogger {
         return {
             sequence: this._logs.length + 1,
             recordedAt: new Date().toISOString(),
-            performanceTime: performance.now(),
+            performanceTime,
 
             eventClass:
                 event.constructor?.name ?? "Event",
@@ -382,8 +420,15 @@ export class EventLogger {
                 continue;
             }
 
-            result[name] =
-                this._serializeValue(value);
+            try {
+                result[name] =
+                    this._serializeValue(value);
+            } catch (error) {
+                result[name] = {
+                    valueType: "SerializationError",
+                    message: String(error)
+                };
+            }
         }
 
         /*
@@ -515,6 +560,21 @@ export class EventLogger {
             return value.toISOString();
         }
 
+        /*
+         * 配列を含むオブジェクトを深く展開し続けると、
+         * ログが巨大化するため、最大階層で打ち切る。
+         */
+        if (
+            valueType === "object" &&
+            depth >= MAX_SERIALIZE_DEPTH
+        ) {
+            return {
+                valueType:
+                    value.constructor?.name ?? "Object",
+                truncated: true
+            };
+        }
+
         if (Array.isArray(value)) {
             if (visited.has(value)) {
                 return {
@@ -550,18 +610,6 @@ export class EventLogger {
             return {
                 firesTouchEvents:
                     value.firesTouchEvents
-            };
-        }
-
-        /*
-         * 深すぎるオブジェクトを再帰的に展開し続けると、
-         * ログが巨大化するため、最大階層で打ち切る。
-         */
-        if (depth >= MAX_SERIALIZE_DEPTH) {
-            return {
-                valueType:
-                    value.constructor?.name ?? "Object",
-                truncated: true
             };
         }
 
