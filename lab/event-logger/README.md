@@ -49,6 +49,24 @@ logger.stopAndSave("event-log.json");
 
 監視を終了し、記録結果をJSONファイルとしてダウンロードします。戻り値は`stop()`と同じ記録結果です。
 
+### `stopAndOutput(callback)`
+
+監視を終了し、`stop()`と同じ記録結果（`metadata`と`events`）を引数に、出力用コールバックを1回呼び出します。戻り値はコールバックに渡した記録結果です。出力形式や出力先を組み込み側でカスタマイズできます。
+
+```js
+function outputLogs(result) {
+    console.table(result.events.map((event) => ({
+        time: event.recordedAt,
+        type: event.properties.type
+    })));
+}
+
+// 調査終了時
+logger.stopAndOutput(outputLogs);
+```
+
+コールバックは同期的に実行され、戻り値は使用しません。Promiseの完了は待ちません。関数以外を渡すと、監視を停止する前に`TypeError`を投げます。コールバックが例外を投げた場合は呼び出し元へ伝播しますが、監視は停止済みでログも保持されます。停止中に呼び出した場合も、その時点の記録結果をコールバックに渡します。
+
 ### `getResult()`
 
 その時点の記録結果を返します。監視は継続します。

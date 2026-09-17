@@ -61,7 +61,7 @@ const HIGH_FREQUENCY_EVENTS = new Set([
 const HIGH_FREQUENCY_EVENT_INTERVAL_MS = 100;
 
 /**
- * DOMイベントを記録し、JSONファイルとして出力するロガー。
+ * DOMイベントを記録し、JSONファイルや任意の形式で出力するロガー。
  */
 export class EventLogger {
     constructor() {
@@ -232,6 +232,28 @@ export class EventLogger {
         setTimeout(() => {
             URL.revokeObjectURL(url);
         }, 0);
+
+        return result;
+    }
+
+    /**
+     * API (4)
+     * 監視を終了し、記録結果をコールバックに渡して出力する。
+     * コールバックは同期的に1回呼び出し、戻り値は使用しない。
+     * 例外は呼び出し元へ伝播するが、監視は停止済みとなる。
+     *
+     * @param {function(Object): void} callback 記録結果の出力処理
+     * @returns {Object} 記録結果
+     */
+    stopAndOutput(callback) {
+        if (typeof callback !== "function") {
+            throw new TypeError(
+                "ログ出力用のコールバックは関数で指定してください。"
+            );
+        }
+
+        const result = this.stop();
+        callback(result);
 
         return result;
     }
